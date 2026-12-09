@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Kvartira3D — 3D-планировка квартиры за секунду</title>
+<meta name="description" content="Kvartira3D: генератор 3D-планировки квартиры. Комнаты, площадь, отделка, балкон — и готовая 3D-модель с мебелью, которую можно скачать в GLB.">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+*{box-sizing:border-box;margin:0}
+html,body{height:100%;overflow:hidden;background:#e9e4dc;font-family:Manrope,system-ui,sans-serif;color:#1d232a}
+canvas{display:block;width:100%;height:100%;touch-action:none}
+#ui{position:fixed;left:18px;top:18px;bottom:18px;width:320px;background:#161b21ee;color:#eef1f4;border-radius:22px;padding:22px;display:flex;flex-direction:column;gap:16px;overflow:auto;backdrop-filter:blur(8px)}
+.logo{font-weight:800;font-size:22px;letter-spacing:.02em}.logo b{color:#e2b866}
+.sub{font-size:13px;color:#9aa4ae;line-height:1.45}
+.lab{font-size:12px;color:#9aa4ae;text-transform:uppercase;letter-spacing:.08em;margin-bottom:8px}
+.row{display:flex;gap:8px;flex-wrap:wrap}
+.chip{border:1px solid #333c46;background:#1f262e;color:#eef1f4;border-radius:999px;padding:8px 14px;font:600 14px Manrope;cursor:pointer}
+.chip.on{background:#e2b866;color:#161b21;border-color:#e2b866}
+input[type=range]{width:100%;accent-color:#e2b866}
+.val{font-weight:800;font-size:18px}
+.rooms{display:grid;gap:6px;font-size:14px}
+.rooms div{display:flex;justify-content:space-between;padding:7px 10px;background:#1f262e;border-radius:10px;cursor:pointer}
+.rooms div:hover{background:#28313b}.rooms span{color:#9aa4ae}
+.btn{border:0;border-radius:14px;padding:13px;font:800 14px Manrope;cursor:pointer;background:#e2b866;color:#161b21;width:100%}
+.btn.ghost{background:#1f262e;color:#eef1f4;border:1px solid #333c46}
+.lbl{position:fixed;transform:translate(-50%,-50%);background:#161b21d9;color:#fff;font:600 12px Manrope;padding:5px 10px;border-radius:999px;pointer-events:none;white-space:nowrap;transition:opacity .2s}
+.lbl small{color:#e2b866;margin-left:6px}
+#foot{font-size:11px;color:#6f7a85}
+@media(max-width:760px){#ui{left:10px;right:10px;top:auto;bottom:10px;width:auto;max-height:46vh;padding:16px;gap:12px}.sub,#foot{display:none}}
+</style>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="labels"></div>
+<div id="ui">
+  <div><div class="logo">Kvartira<b>3D</b></div><div class="sub">Генератор 3D-планировки квартиры: выберите комнаты, площадь и отделку — модель с мебелью строится сразу.</div></div>
+  <div><div class="lab">Комнат</div><div class="row" id="rooms">
+    <button class="chip" data-r="1">Студия</button><button class="chip on" data-r="2">2</button><button class="chip" data-r="3">3</button><button class="chip" data-r="4">4</button></div></div>
+  <div><div class="lab">Площадь · <span class="val" id="areaV">58</span> м²</div><input type="range" id="area" min="28" max="140" value="58"></div>
+  <div><div class="lab">Отделка</div><div class="row" id="fin"></div></div>
+  <div><div class="lab">Опции</div><div class="row"><button class="chip on" id="balc">Балкон</button><button class="chip on" id="win">Окна</button><button class="chip" id="night">Вечер</button></div></div>
+  <div><div class="lab">Комнаты</div><div class="rooms" id="list"></div></div>
+  <button class="btn" id="glb">Скачать 3D-модель (GLB)</button>
+  <button class="btn ghost" id="png">Сохранить картинку</button>
+  <div id="foot">Kvartira3D · модуль kvartira3d.js для любого сайта на Three.js</div>
+</div>
+<script type="module">
+import * as THREE from 'three';
+import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
+import {RoomEnvironment} from 'three/addons/environments/RoomEnvironment.js';
+import {GLTFExporter} from 'three/addons/exporters/GLTFExporter.js';
+import {buildApartment,disposeApartment,FINISHES} from './kvartira3d.js';
+
+const $=s=>document.querySelector(s),canvas=$('#c');
+const renderer=new THREE.WebGLRenderer({canvas,antialias:true,preserveDrawingBuffer:true});
+renderer.setPixelRatio(Math.min(devicePixelRatio,2));renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;
+renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.05;
+const scene=new THREE.Scene();scene.background=new THREE.Color(0xe9e4dc);
+scene.environment=new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(),.04).texture;scene.environmentIntensity=.55;
+const camera=new THREE.PerspectiveCamera(36,1,.1,200);camera.position.set(4,15,15.5);
+const ctl=new OrbitControls(camera,canvas);ctl.enableDamping=true;ctl.maxPolarAngle=1.25;ctl.minDistance=4;ctl.maxDistance=40;ctl.target.set(0,0,0);
+const hemi=new THREE.HemisphereLight(0xfff3e3,0xcdbfae,.5);scene.add(hemi);
+const sun=new THREE.DirectionalLight(0xffe2bc,2.6);sun.position.set(-5,10,-11);sun.castShadow=true;sun.shadow.mapSize.set(2048,2048);
+Object.assign(sun.shadow.camera,{left:-10,right:10,top:10,bottom:-10,near:1,far:40});sun.shadow.bias=-.0004;sun.shadow.normalBias=.02;scene.add(sun);
+const ground=new THREE.Mesh(new THREE.CircleGeometry(30,64).rotateX(-Math.PI/2),new THREE.ShadowMaterial({opacity:.18}));ground.position.y=-.16;ground.receiveShadow=true;scene.add(ground);
+const plinth=new THREE.Mesh(new THREE.BoxGeometry(1,.3,1),new THREE.MeshStandardMaterial({color:0x2a3139,roughness:.9}));plinth.receiveShadow=true;scene.add(plinth);
+
+const S={rooms:2,area:58,finish:0,balcony:true,windows:true,night:false};let flat=null,labels=[];
+$('#fin').innerHTML=FINISHES.map((f,i)=>`<button class="chip${i?'':' on'}" data-f="${i}">${f.name}</button>`).join('');
+function build(){
+  if(flat){scene.remove(flat);disposeApartment(flat)}
+  flat=buildApartment({...S,lights:true});scene.add(flat);
+  const {width:w,depth:d,rooms}=flat.userData,bd=d+(S.balcony?1.4:0);
+  plinth.scale.set(w+.8,1,bd+.8);plinth.position.set(0,-.16,S.balcony?-.7:0);
+  flat.userData.lamps.forEach(l=>l.intensity=S.night?9:3);
+  $('#list').innerHTML=rooms.map((r,i)=>`<div data-i="${i}">${r.name}<span>${r.area} м²</span></div>`).join('');
+  $('#labels').innerHTML='';labels=rooms.map(r=>{const e=document.createElement('div');e.className='lbl';e.innerHTML=`${r.name}<small>${r.area} м²</small>`;$('#labels').appendChild(e);return{e,p:new THREE.Vector3(r.cx,2.9,r.cz)}});
+}
+function light(){const n=S.night;sun.intensity=n?.25:2.6;hemi.intensity=n?.12:.5;scene.background.set(n?0x1b2029:0xe9e4dc);scene.environmentIntensity=n?.12:.55;renderer.toneMappingExposure=n?1.2:1.05;if(flat)flat.userData.lamps.forEach(l=>l.intensity=n?9:3)}
+const tog=(id,k)=>$(id).onclick=()=>{S[k]=!S[k];$(id).classList.toggle('on',S[k]);k==='night'?light():build()};
+tog('#balc','balcony');tog('#win','windows');tog('#night','night');
+$('#rooms').onclick=e=>{const b=e.target.closest('[data-r]');if(!b)return;S.rooms=+b.dataset.r;document.querySelectorAll('#rooms .chip').forEach(c=>c.classList.toggle('on',c===b));
+  const def={1:34,2:58,3:82,4:110}[S.rooms];S.area=def;$('#area').value=def;$('#areaV').textContent=def;build()};
+$('#area').oninput=e=>{S.area=+e.target.value;$('#areaV').textContent=S.area};$('#area').onchange=build;
+$('#fin').onclick=e=>{const b=e.target.closest('[data-f]');if(!b)return;S.finish=+b.dataset.f;document.querySelectorAll('#fin .chip').forEach(c=>c.classList.toggle('on',c===b));build()};
+// fly to room
+let tw=null;const fly=(p,t)=>{tw={p0:camera.position.clone(),t0:ctl.target.clone(),p1:p,t1:t,s:performance.now()}};
+$('#list').onclick=e=>{const d=e.target.closest('[data-i]');if(!d)return;const r=flat.userData.rooms[+d.dataset.i],t=new THREE.Vector3(r.cx,.4,r.cz),sz=Math.max(r.x1-r.x0,r.z1-r.z0);
+  fly(new THREE.Vector3(r.cx+1,sz*1.3+3.5,r.cz+sz*1.1+2.5),t)};
+canvas.addEventListener('dblclick',()=>fly(home(),new THREE.Vector3()));
+// export
+$('#glb').onclick=()=>new GLTFExporter().parse(flat,res=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([res],{type:'model/gltf-binary'}));a.download=`kvartira3d-${S.rooms}k-${S.area}m2.glb`;a.click()},err=>alert(err),{binary:true});
+$('#png').onclick=()=>{renderer.render(scene,camera);const a=document.createElement('a');a.href=canvas.toDataURL('image/png');a.download=`kvartira3d-${S.rooms}k.png`;a.click()};
+
+function resize(){const w=innerWidth,h=innerHeight;renderer.setSize(w,h,false);camera.aspect=w/h;
+  if(w>760)camera.setViewOffset(w,h,-170,0,w,h);else camera.setViewOffset(w,h,0,h*.22,w,h);camera.updateProjectionMatrix()}
+addEventListener('resize',resize);resize();build();
+const home=()=>new THREE.Vector3(4,15,15.5).multiplyScalar(camera.aspect<.8?2.1:1);camera.position.copy(home());
+const pv=new THREE.Vector3(),ease=k=>k<.5?4*k*k*k:1-Math.pow(-2*k+2,3)/2;
+const frame=()=>{
+  if(tw){const k=ease(Math.min(1,(performance.now()-tw.s)/1100));camera.position.lerpVectors(tw.p0,tw.p1,k);ctl.target.lerpVectors(tw.t0,tw.t1,k);if(k>=1)tw=null}
+  ctl.update();
+  for(const{e,p}of labels){pv.copy(p).project(camera);if(pv.z>1){e.style.opacity=0;continue}e.style.opacity=1;e.style.left=(pv.x+1)/2*innerWidth+'px';e.style.top=(1-pv.y)/2*innerHeight+'px'}
+  renderer.render(scene,camera)};
+renderer.setAnimationLoop(frame);
+window.__k3d={frame,build,S,camera,get flat(){return flat}};
+</script>
+</body>
+</html>
