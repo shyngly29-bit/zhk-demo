@@ -1,0 +1,432 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ЖК Aspan — демо 3D-сайта с выбором квартиры</title>
+<meta name="description" content="Демо интерактивного 3D-сайта жилого комплекса: облёт дома, выбор этажа и квартиры, вид из окна, статусы квартир.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;700&family=Unbounded:wght@500;700&display=swap" rel="stylesheet">
+<style>
+:root{--gold:#c9a25a;--gold2:#e7c88a;--ink:#0d141c;--glass:rgba(12,18,26,.58);--line:rgba(255,255,255,.12);--free:#36c98e;--booked:#e0a93b;--sold:#6b7280}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--ink);color:#fff;font-family:Manrope,system-ui,sans-serif}
+#c{position:fixed;inset:0;width:100%;height:100%;display:block;z-index:0;touch-action:none}
+body:not(.picker) #c{touch-action:pan-y}
+header{position:fixed;top:0;left:0;right:0;z-index:5;display:flex;align-items:center;justify-content:space-between;padding:16px 4vw;pointer-events:none}
+.logo{font-family:Unbounded;font-weight:700;letter-spacing:.18em;font-size:18px;pointer-events:auto}
+.logo small{font-family:Manrope;font-weight:700;font-size:10px;letter-spacing:.12em;color:var(--ink);background:var(--gold2);padding:3px 7px;border-radius:20px;margin-left:10px;vertical-align:middle}
+.btn{pointer-events:auto;cursor:pointer;border:0;border-radius:40px;padding:13px 22px;font:700 14px Manrope;background:linear-gradient(135deg,var(--gold2),var(--gold));color:#16110a;box-shadow:0 8px 30px rgba(201,162,90,.35);transition:transform .2s}
+.btn:hover{transform:translateY(-2px)}
+.btn.ghost{background:rgba(255,255,255,.08);color:#fff;box-shadow:none;border:1px solid var(--line)}
+main{position:relative;z-index:1;pointer-events:none}
+body.picker main,body.picker header .btn,body.picker .scrollhint{visibility:hidden}
+.sec{min-height:100vh;display:flex;align-items:center;padding:90px 5vw}
+.sec.r{justify-content:flex-end}
+.card{pointer-events:auto;max-width:460px;background:var(--glass);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border:1px solid var(--line);border-radius:22px;padding:30px}
+.kicker{color:var(--gold2);font-weight:700;font-size:12px;letter-spacing:.16em;text-transform:uppercase;margin-bottom:12px}
+h1{font-family:Unbounded;font-weight:700;font-size:clamp(28px,4vw,46px);line-height:1.08;margin:0 0 16px}
+h2{font-family:Unbounded;font-weight:500;font-size:clamp(22px,2.6vw,32px);line-height:1.15;margin:0 0 14px}
+p{line-height:1.6;color:rgba(255,255,255,.82);margin:0 0 18px}
+.stats{display:flex;gap:22px;margin:6px 0 18px}
+.stats b{display:block;font-family:Unbounded;font-size:24px;color:var(--gold2)}
+.stats span{font-size:12px;color:rgba(255,255,255,.65)}
+ul.f{list-style:none;padding:0;margin:0 0 6px}
+ul.f li{padding:9px 0;border-bottom:1px solid var(--line);font-size:15px}
+ul.f li:before{content:"◆";color:var(--gold);margin-right:10px;font-size:10px}
+.scrollhint{position:fixed;bottom:22px;left:50%;transform:translateX(-50%);z-index:2;font-size:12px;letter-spacing:.14em;color:rgba(255,255,255,.7);text-transform:uppercase;transition:opacity .4s}
+footer{pointer-events:auto;text-align:center;padding:30px 5vw 60px;color:rgba(255,255,255,.6);font-size:13px}
+footer a{color:var(--gold2)}
+/* picker */
+#panel{position:fixed;z-index:6;top:16px;right:16px;bottom:16px;width:370px;background:var(--glass);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);border:1px solid var(--line);border-radius:22px;padding:20px;overflow:auto;display:none}
+body.picker #panel{display:block}
+#panel h3{font-family:Unbounded;font-weight:500;font-size:18px;margin:4px 0 4px}
+.muted{color:rgba(255,255,255,.6);font-size:13px}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:12px 0}
+.chip{cursor:pointer;border:1px solid var(--line);background:rgba(255,255,255,.06);color:#fff;border-radius:30px;padding:7px 13px;font:600 13px Manrope}
+.chip.on{background:var(--gold2);color:#16110a;border-color:var(--gold2)}
+.floors{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin:10px 0 4px}
+.fl{cursor:pointer;border:1px solid var(--line);background:rgba(255,255,255,.05);color:#fff;border-radius:12px;padding:8px 4px;text-align:center;font:700 15px Manrope}
+.fl small{display:block;font-weight:500;font-size:10px;color:var(--free)}
+.fl.on{border-color:var(--gold2);background:rgba(231,200,138,.18)}
+.legend{display:flex;gap:14px;font-size:12px;color:rgba(255,255,255,.75);margin:8px 0}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px;vertical-align:-1px}
+svg.plan{width:100%;height:auto;margin:6px 0}
+.apt rect{stroke:rgba(255,255,255,.35);stroke-width:1.2;cursor:pointer;transition:opacity .2s}
+.apt.free rect{fill:rgba(54,201,142,.55)}
+.apt.booked rect{fill:rgba(224,169,59,.5)}
+.apt.sold rect{fill:rgba(107,114,128,.45);cursor:not-allowed}
+.apt.sel rect{stroke:var(--gold2);stroke-width:3}
+.apt text{fill:#fff;font:700 15px Manrope;pointer-events:none}
+.apt text.s{font:500 11px Manrope;fill:rgba(255,255,255,.85)}
+.info{border-top:1px solid var(--line);margin-top:8px;padding-top:12px}
+.price{font-family:Unbounded;font-size:24px;color:var(--gold2);margin:6px 0 2px}
+.kv{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:12px 0}
+.kv div{background:rgba(255,255,255,.05);border-radius:12px;padding:9px 11px;font-size:12px;color:rgba(255,255,255,.6)}
+.kv b{display:block;color:#fff;font-size:15px;margin-top:2px}
+.badge{display:inline-block;font-size:11px;font-weight:700;padding:4px 9px;border-radius:20px;text-transform:uppercase;letter-spacing:.06em}
+.badge.free{background:var(--free);color:#06281b}.badge.booked{background:var(--booked);color:#2b1d02}.badge.sold{background:var(--sold)}
+.actions{display:flex;gap:8px;flex-wrap:wrap}
+.actions .btn{padding:11px 16px;font-size:13px}
+#tip{position:fixed;z-index:7;pointer-events:none;background:rgba(10,14,20,.85);border:1px solid var(--line);border-radius:10px;padding:7px 10px;font-size:12px;display:none;white-space:nowrap}
+#viewbar{position:fixed;z-index:8;left:50%;bottom:26px;transform:translateX(-50%);display:none;gap:10px;align-items:center;background:var(--glass);backdrop-filter:blur(12px);border:1px solid var(--line);border-radius:40px;padding:8px 8px 8px 18px}
+body.view #viewbar{display:flex}
+body.view #panel{display:none}
+#modal{position:fixed;inset:0;z-index:9;background:rgba(0,0,0,.55);display:none;align-items:center;justify-content:center;padding:20px}
+#modal .card{max-width:420px}
+.wa{background:#0b3b2b;border-radius:14px;padding:14px;font-size:14px;line-height:1.5;margin:10px 0 16px;border:1px solid rgba(54,201,142,.4)}
+#loader{position:fixed;inset:0;z-index:20;background:var(--ink);display:flex;align-items:center;justify-content:center;font-family:Unbounded;letter-spacing:.2em;transition:opacity .6s}
+@media (max-width:760px){
+ .sec{padding:80px 5vw;align-items:flex-end}.sec.r{justify-content:flex-start}
+ .card{padding:22px}
+ #panel{top:auto;left:8px;right:8px;bottom:8px;width:auto;max-height:52vh;border-radius:20px}
+ header{padding:12px 4vw}.logo small{display:none}
+ header .btn{padding:10px 15px;font-size:13px}
+}
+</style>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
+</head>
+<body>
+<div id="loader">ASPAN</div>
+<canvas id="c"></canvas>
+<header>
+  <div class="logo">ASPAN<small>ДЕМО-ПРОЕКТ</small></div>
+  <button class="btn" data-pick>Выбрать квартиру</button>
+</header>
+
+<main>
+  <section class="sec">
+    <div class="card">
+      <div class="kicker">Жилой комплекс · Актобе</div>
+      <h1>Выберите квартиру, не выходя из дома</h1>
+      <p>Дом можно покрутить, выбрать этаж и квартиру, посмотреть планировку и вид из окна. Свободные, забронированные и проданные квартиры видны сразу.</p>
+      <button class="btn" data-pick>Выбрать квартиру в 3D</button>
+    </div>
+  </section>
+  <section class="sec r">
+    <div class="card">
+      <div class="kicker">Архитектура</div>
+      <h2>14 этажей, 72 квартиры</h2>
+      <div class="stats"><div><b>1–4</b><span>комнаты</span></div><div><b>41–118</b><span>м²</span></div><div><b>2027</b><span>сдача</span></div></div>
+      <p>Коммерция на первых двух этажах, видовые квартиры с 3-го этажа, закрытый двор без машин.</p>
+    </div>
+  </section>
+  <section class="sec">
+    <div class="card">
+      <div class="kicker">Район</div>
+      <h2>Всё нужное рядом</h2>
+      <ul class="f"><li>Школа и детский сад — 5 минут пешком</li><li>Парк и набережная — 10 минут</li><li>Двор с площадками, без машин</li><li>Подземный паркинг</li></ul>
+    </div>
+  </section>
+  <section class="sec r">
+    <div class="card">
+      <div class="kicker">Свет по времени суток</div>
+      <h2>Дом вечером</h2>
+      <p>Покупатель видит дом днём, на закате и ночью. Так сайт продаёт атмосферу, а не только квадратные метры.</p>
+    </div>
+  </section>
+  <section class="sec">
+    <div class="card">
+      <div class="kicker">Онлайн-шахматка</div>
+      <h2>Свободные квартиры — в реальном времени</h2>
+      <p>Нажмите на этаж или окно. Заявка уходит менеджеру в WhatsApp сразу с номером квартиры, этажом и ценой.</p>
+      <button class="btn" data-pick>Открыть выбор квартиры</button>
+    </div>
+  </section>
+  <footer>Это демо интерактивного 3D-сайта для ЖК. ЖК «Aspan» вымышленный, цены условные.<br>Разработка: <a href="https://instagram.com/dial_project_" target="_blank" rel="noopener">DIAL Project</a> — сделаем такой сайт для вашего проекта.</footer>
+</main>
+<div class="scrollhint" id="hint">Листайте вниз ↓</div>
+
+<aside id="panel">
+  <div class="row" style="margin-top:0;justify-content:space-between">
+    <button class="chip" id="back">← К презентации</button>
+    <span class="muted">Можно крутить дом</span>
+  </div>
+  <h3>Выбор квартиры</h3>
+  <div class="muted">Нажмите на этаж или на окно в 3D</div>
+  <div class="row" id="rooms">
+    <button class="chip on" data-r="0">Все</button><button class="chip" data-r="1">1к</button><button class="chip" data-r="2">2к</button><button class="chip" data-r="3">3к</button><button class="chip" data-r="4">4к</button>
+  </div>
+  <div class="row" id="time">
+    <span class="muted">Время:</span><button class="chip on" data-t="0">День</button><button class="chip" data-t="0.55">Закат</button><button class="chip" data-t="1">Ночь</button>
+  </div>
+  <div class="legend"><span><i style="background:var(--free)"></i>Свободна</span><span><i style="background:var(--booked)"></i>Бронь</span><span><i style="background:var(--sold)"></i>Продана</span></div>
+  <div class="floors" id="floors"></div>
+  <div id="floorInfo"></div>
+  <div id="aptInfo"></div>
+</aside>
+
+<div id="tip"></div>
+<div id="viewbar"><span id="viewtxt" class="muted"></span><button class="btn" id="viewBack">← К дому</button></div>
+<div id="modal"><div class="card">
+  <div class="kicker">Так это работает</div>
+  <h2>Заявка менеджеру</h2>
+  <p>Покупатель оставляет телефон, а менеджеру в WhatsApp приходит:</p>
+  <div class="wa" id="waText"></div>
+  <p class="muted">В демо ничего не отправляется.</p>
+  <button class="btn" id="modalClose">Понятно</button>
+</div></div>
+
+<script type="module">
+import * as THREE from 'three';
+import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
+
+const $=s=>document.querySelector(s);
+const canvas=$('#c');
+const renderer=new THREE.WebGLRenderer({canvas,antialias:true});
+renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;
+renderer.toneMapping=THREE.ACESFilmicToneMapping;
+const scene=new THREE.Scene();
+const camera=new THREE.PerspectiveCamera(40,1,0.1,1200);
+camera.position.set(48,18,62);
+const controls=new OrbitControls(camera,canvas);
+controls.enabled=false;controls.enableDamping=true;controls.minDistance=28;controls.maxDistance=170;controls.maxPolarAngle=1.48;controls.enablePan=false;
+
+const hemi=new THREE.HemisphereLight(0xbfd8ff,0x3a3328,0.9);scene.add(hemi);
+const sun=new THREE.DirectionalLight(0xffffff,2.4);sun.castShadow=true;sun.shadow.mapSize.set(2048,2048);
+Object.assign(sun.shadow.camera,{left:-90,right:90,top:90,bottom:-90,far:400});sun.shadow.bias=-0.0005;
+scene.add(sun,sun.target);
+scene.fog=new THREE.Fog(0xbcd6ec,140,520);
+
+let seed=11;const rnd=()=>(seed=(seed*16807)%2147483647)/2147483647;
+const V=(x,y,z)=>new THREE.Vector3(x,y,z);
+const box=(w,h,d,m,x,y,z,cast=true)=>{const o=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),m);o.position.set(x,y,z);o.castShadow=cast;o.receiveShadow=true;scene.add(o);return o};
+
+/* ground, plaza, roads */
+const ground=new THREE.Mesh(new THREE.PlaneGeometry(1400,1400),new THREE.MeshStandardMaterial({color:0x7f8f6e,roughness:1}));
+ground.rotation.x=-Math.PI/2;ground.receiveShadow=true;scene.add(ground);
+const flat=(w,d,c,x,z,y=.03)=>{const m=new THREE.Mesh(new THREE.PlaneGeometry(w,d),new THREE.MeshStandardMaterial({color:c,roughness:.95}));m.rotation.x=-Math.PI/2;m.position.set(x,y,z);m.receiveShadow=true;scene.add(m);return m};
+flat(64,50,0xd8d2c6,0,4,.04);
+flat(36,14,0x86a36a,0,20,.06);
+flat(900,11,0x3a3e44,0,42);flat(11,900,0x3a3e44,-46,0);flat(900,11,0x3a3e44,0,-60);flat(11,900,0x3a3e44,52,0);
+for(let i=-40;i<41;i++){flat(3,.3,0xe8e4d8,i*10,42,.05);flat(.3,3,0xe8e4d8,-46,i*10,.05)}
+
+/* building */
+const W=24,D=14,FH=3.2,FLOORS=14,POD=2,H=FLOORS*FH;
+const bodyM=new THREE.MeshStandardMaterial({color:0xece6da,roughness:.75});
+const slabM=new THREE.MeshStandardMaterial({color:0xfaf7f0,roughness:.6});
+const bronzeM=new THREE.MeshStandardMaterial({color:0xa9844c,roughness:.35,metalness:.7});
+const podM=new THREE.MeshStandardMaterial({color:0x1d2a36,roughness:.15,metalness:.6,emissive:0xffd9a0,emissiveIntensity:0});
+box(W-.4,H,D-.4,bodyM,0,H/2,0);
+box(W+.6,POD*FH,D+.6,podM,0,POD*FH/2,0);
+for(let f=POD;f<=FLOORS;f++)box(W+1.4,.28,D+1.4,slabM,0,f*FH,0);
+for(const sx of[-1,1])for(const sz of[-1,1])box(.7,H-POD*FH+1,.7,bronzeM,sx*(W/2+.35),POD*FH+(H-POD*FH)/2+.5,sz*(D/2+.35));
+box(W-6,2.2,D-5,bodyM,0,H+1.1,0);
+box(W+1.8,.5,D+1.8,bronzeM,0,H+.25,0);
+
+const railM=new THREE.MeshStandardMaterial({color:0x9fc3d8,transparent:true,opacity:.35,roughness:.1});
+const sideWinM=new THREE.MeshStandardMaterial({color:0x2a3b4b,roughness:.15,metalness:.5,emissive:0xffc477,emissiveIntensity:0});
+const ROOMS=[2,1,3,3,2,4],AREA=[62,41,84,88,58,112];
+const apts=[],floorHits=[],byFloor={};
+let num=1;
+for(let f=POD;f<FLOORS;f++){
+  const fl=f+1,y=f*FH+FH/2;byFloor[fl]=[];
+  for(let i=0;i<6;i++){
+    const south=i>=3,col=i%3,x=-8+col*8,z=(south?1:-1)*(D/2-.18);
+    const m=new THREE.MeshStandardMaterial({color:0x2a3b4b,roughness:.12,metalness:.55,emissive:0xffc477,emissiveIntensity:0});
+    const w=new THREE.Mesh(new THREE.BoxGeometry(6.2,2.3,.2),m);w.position.set(x,y,z);scene.add(w);
+    if(south){box(6.8,.16,1.5,slabM,x,f*FH+.1,D/2+.75);const r=new THREE.Mesh(new THREE.BoxGeometry(6.8,1.05,.06),railM);r.position.set(x,f*FH+.65,D/2+1.48);scene.add(r)}
+    const r=rnd(),status=r<.55?'free':r<.75?'booked':'sold';
+    const area=Math.round((AREA[i]+(rnd()-.5)*3)*10)/10,ppm=360000+fl*4500;
+    const a={id:num,num:num++,floor:fl,idx:i,rooms:ROOMS[i],area,ppm,price:Math.round(area*ppm/1000)*1000,status,south,mesh:w,lit:rnd()<.62,
+      pos:V(x,y,(south?1:-1)*(D/2+(south?1.6:.4))),dir:V(0,0,south?1:-1)};
+    w.userData.apt=a;apts.push(a);byFloor[fl].push(a);
+  }
+  for(const sx of[-1,1])for(const zz of[-3.2,3.2]){const w=new THREE.Mesh(new THREE.BoxGeometry(.2,2.1,4),sideWinM);w.position.set(sx*(W/2-.18),y,zz);scene.add(w)}
+  const hm=new THREE.MeshBasicMaterial({color:0xe7c88a,transparent:true,opacity:0,depthWrite:false});
+  const hb=new THREE.Mesh(new THREE.BoxGeometry(W+2.2,FH-.15,D+3.6),hm);hb.position.set(0,y,.8);hb.userData.floor=fl;scene.add(hb);floorHits.push(hb);
+}
+const aptWins=apts.map(a=>a.mesh);
+
+/* city */
+const cityMs=[0xb9b2a6,0xa7adb3,0xc8c1b4,0x9199a1].map(c=>new THREE.MeshStandardMaterial({color:c,roughness:.9,emissive:0xffb85c,emissiveIntensity:0}));
+for(let i=0;i<170;i++){
+  const a=rnd()*Math.PI*2,r=75+rnd()*300,x=Math.cos(a)*r,z=Math.sin(a)*r;
+  if(Math.abs(z-42)<12||Math.abs(x+46)<12||Math.abs(z+60)<12||Math.abs(x-52)<12)continue;
+  if(z>40&&z<230&&Math.abs(x)<120)continue;
+  const h=6+Math.pow(rnd(),2)*48;box(8+rnd()*14,h,8+rnd()*14,cityMs[i%4],x,h/2,z,r<160);
+}
+/* trees */
+const leafM=new THREE.MeshStandardMaterial({color:0x557a3e,roughness:.9}),trunkM=new THREE.MeshStandardMaterial({color:0x5a4330});
+const tree=(x,z,s=1)=>{box(.35,2*s,.35,trunkM,x,s,z);const c=new THREE.Mesh(new THREE.IcosahedronGeometry(1.8*s,0),leafM);c.position.set(x,2.6*s,z);c.castShadow=true;scene.add(c)};
+for(let i=0;i<9;i++){tree(-15+i*3.8,16+((i%2)*4));}
+for(let i=0;i<46;i++){const x=-60+rnd()*120,z=-70+rnd()*150;if(Math.abs(x)<34&&Math.abs(z)<30)continue;if(Math.abs(z-42)<8||Math.abs(x+46)<8)continue;tree(x,z,.8+rnd()*.6)}
+/* park + river to the south (view from windows) */
+flat(230,130,0x6f9a52,0,115,.02);
+const river=flat(600,34,0x4f8fb8,0,200,.05);river.material.roughness=.15;river.material.metalness=.3;
+flat(600,4,0xd9cfb8,0,181,.06);
+for(let i=0;i<70;i++){const x=-110+rnd()*220,z=55+rnd()*120;tree(x,z,.9+rnd()*.8)}
+for(let i=0;i<10;i++)flat(2.2,120,0xcfc6b0,-100+i*22,115,.04);
+/* lamps */
+const lampM=new THREE.MeshStandardMaterial({color:0x222,emissive:0xffd39a,emissiveIntensity:0});
+for(let i=-6;i<=6;i++){box(.15,4,.15,trunkM,i*9,2,36.5,false);const l=new THREE.Mesh(new THREE.SphereGeometry(.35,10,8),lampM);l.position.set(i*9,4.1,36.5);scene.add(l)}
+
+/* time of day */
+const SKY=[new THREE.Color(0xbcd6ec),new THREE.Color(0xeaa47c),new THREE.Color(0x0b1426)];
+const SUNC=[new THREE.Color(0xfff4e6),new THREE.Color(0xff9a52),new THREE.Color(0x7d95c8)];
+const SUNP=[V(70,110,60),V(110,24,40),V(-50,80,-40)];
+const tmp=new THREE.Color(),tv=V(0,0,0);
+function sample(arr,t,out){const k=t<.5?t/.5:(t-.5)/.5,a=t<.5?arr[0]:arr[1],b=t<.5?arr[1]:arr[2];return out.lerpColors?out.lerpColors(a,b,k):out.lerpVectors(a,b,k)}
+let timeCur=0,timeTarget=0;
+function applyTime(t){
+  sample(SKY,t,tmp);scene.background=tmp.clone();scene.fog.color.copy(tmp);
+  sample(SUNC,t,sun.color);sample(SUNP,t,sun.position);
+  sun.intensity=t<.5?2.4-t*2.2:1.3-(t-.5)*2.1;
+  hemi.intensity=.95-t*.68;
+  const n=Math.max(0,(t-.35)/.65);
+  cityMs.forEach(m=>m.emissiveIntensity=n*.22);
+  sideWinM.emissiveIntensity=n*1.2;lampM.emissiveIntensity=n*3;podM.emissiveIntensity=n*.5;
+  renderer.toneMappingExposure=1.05-t*.15;
+  return n;
+}
+
+/* state */
+let mode='scroll',selFloor=null,selApt=null,hoverFloor=null,roomF=0;
+const C_FREE=0x36c98e,C_BOOK=0xe0a93b,C_SOLD=0x4b5563,C_SEL=0xffb43c;
+function paint(n){
+  for(const a of apts){
+    const m=a.mesh.material;let c=0xffc477,i=a.lit?n*1.9:n*.1;
+    if(mode!=='scroll'){
+      const match=roomF===0||a.rooms===roomF;
+      if(selFloor===a.floor){c=a.status==='free'?C_FREE:a.status==='booked'?C_BOOK:C_SOLD;i=a.status==='sold'?.25:.95}
+      else if(roomF&&match&&a.status==='free'){c=C_FREE;i=.8}
+    }
+    if(selApt===a){c=C_SEL;i=1.7+Math.sin(performance.now()/250)*.4}
+    m.emissive.setHex(c);m.emissiveIntensity=i;
+  }
+  for(const h of floorHits){const f=h.userData.floor;h.material.opacity=mode==='picker'?(f===selFloor?.22:f===hoverFloor?.14:0):0}
+}
+
+/* scroll keyframes */
+const KEYS=[
+ {p:0,pos:V(48,18,62),tg:V(0,22,0),t:0},
+ {p:.25,pos:V(-60,30,46),tg:V(0,24,0),t:0},
+ {p:.5,pos:V(-24,105,-80),tg:V(0,8,0),t:.3},
+ {p:.75,pos:V(58,9,40),tg:V(0,30,0),t:.9},
+ {p:1,pos:V(40,44,74),tg:V(0,22,0),t:.55}];
+const ss=k=>k*k*(3-2*k);
+const wantPos=V(0,0,0),wantTg=V(0,0,0),lookCur=V(0,22,0);
+function fromScroll(){
+  const max=document.documentElement.scrollHeight-innerHeight,p=max>0?Math.min(1,Math.max(0,scrollY/max)):0;
+  let i=0;while(i<KEYS.length-2&&p>KEYS[i+1].p)i++;
+  const a=KEYS[i],b=KEYS[i+1],k=ss(Math.min(1,Math.max(0,(p-a.p)/(b.p-a.p))));
+  wantPos.lerpVectors(a.pos,b.pos,k);wantTg.lerpVectors(a.tg,b.tg,k);wantPos.sub(wantTg).multiplyScalar(far()).add(wantTg);timeTarget=a.t+(b.t-a.t)*k;
+  $('#hint').style.opacity=p>.03?0:1;
+}
+
+/* tween */
+let tw=null;
+const far=()=>camera.aspect<.8?1.85:camera.aspect<1.2?1.3:1;
+function flyTo(pos,tg,dur=1.5,keep){const p1=keep?pos.clone():tg.clone().add(pos.clone().sub(tg).multiplyScalar(far()));tw={p0:camera.position.clone(),t0:controls.target.clone(),p1,t1:tg.clone(),s:performance.now(),d:dur*1000}}
+const ease=k=>k<.5?4*k*k*k:1-Math.pow(-2*k+2,3)/2;
+
+/* UI */
+const fmt=n=>n.toLocaleString('ru-RU')+' ₸';
+const ST={free:'Свободна',booked:'Бронь',sold:'Продана'};
+function renderFloors(){
+  $('#floors').innerHTML=Object.keys(byFloor).sort((a,b)=>b-a).map(f=>{
+    const fr=byFloor[f].filter(a=>a.status==='free'&&(roomF===0||a.rooms===roomF)).length;
+    return `<button class="fl${+f===selFloor?' on':''}" data-f="${f}">${f}<small>${fr?fr+' своб.':'—'}</small></button>`}).join('');
+}
+function planSVG(fl){
+  let s='<svg class="plan" viewBox="0 0 300 196"><text x="150" y="11" text-anchor="middle" fill="rgba(255,255,255,.5)" font-size="10" font-family="Manrope">СЕВЕР · ВИД НА ГОРОД</text>';
+  byFloor[fl].forEach((a,i)=>{const col=i%3,y=i<3?16:110,x=4+col*97.3,dim=roomF&&a.rooms!==roomF?' style="opacity:.35"':'';
+    s+=`<g class="apt ${a.status}${selApt===a?' sel':''}" data-id="${a.id}"${dim}><rect x="${x}" y="${y}" width="92" height="70" rx="6"/><text x="${x+46}" y="${y+33}" text-anchor="middle">${a.rooms}к · №${a.num}</text><text class="s" x="${x+46}" y="${y+52}" text-anchor="middle">${a.area} м²</text></g>`});
+  s+='<rect x="4" y="90" width="292" height="16" rx="4" fill="rgba(255,255,255,.08)"/><text x="150" y="101" text-anchor="middle" fill="rgba(255,255,255,.55)" font-size="9" font-family="Manrope">ХОЛЛ · ЛИФТЫ</text>';
+  s+='<text x="150" y="194" text-anchor="middle" fill="rgba(255,255,255,.5)" font-size="10" font-family="Manrope">ЮГ · ДВОР И ПАРК</text></svg>';return s;
+}
+function renderFloorInfo(){
+  if(!selFloor){$('#floorInfo').innerHTML='';return}
+  const l=byFloor[selFloor],fr=l.filter(a=>a.status==='free').length;
+  $('#floorInfo').innerHTML=`<div class="info"><h3>${selFloor} этаж</h3><div class="muted">${fr} из ${l.length} квартир свободно · нажмите на квартиру</div>${planSVG(selFloor)}</div>`;
+}
+function renderApt(){
+  const a=selApt;if(!a){$('#aptInfo').innerHTML='';return}
+  $('#aptInfo').innerHTML=`<div class="info"><span class="badge ${a.status}">${ST[a.status]}</span>
+  <h3 style="margin-top:10px">Квартира №${a.num} · ${a.rooms}-комнатная</h3>
+  <div class="price">${a.status==='sold'?'Продана':fmt(a.price)}</div><div class="muted">${fmt(a.ppm)} за м²</div>
+  <div class="kv"><div>Площадь<b>${a.area} м²</b></div><div>Этаж<b>${a.floor} из ${FLOORS}</b></div><div>Окна<b>${a.south?'Юг, двор':'Север, город'}</b></div><div>${a.south?'Балкон':'Отделка'}<b>${a.south?'Есть':'White box'}</b></div></div>
+  <div class="actions"><button class="btn ghost" id="viewBtn">Вид из окна</button>${a.status==='free'?'<button class="btn" id="bookBtn">Забронировать</button>':''}</div></div>`;
+  $('#viewBtn').onclick=()=>enterView(a);
+  if($('#bookBtn'))$('#bookBtn').onclick=()=>{
+    $('#waText').innerHTML=`🏠 <b>Новая заявка с сайта ЖК Aspan</b><br>Квартира №${a.num}, ${a.rooms}-комн., ${a.area} м²<br>${a.floor} этаж, окна: ${a.south?'юг (двор)':'север (город)'}<br>Цена: ${fmt(a.price)}<br>Клиент: +7 7__ ___ __ __`;
+    $('#modal').style.display='flex'};
+}
+function renderAll(){renderFloors();renderFloorInfo();renderApt()}
+
+function selectFloor(f,fly=true){
+  selFloor=f;if(selApt&&selApt.floor!==f)selApt=null;renderAll();
+  if(fly){const y=(f-1)*FH+FH/2,d=camera.position.clone().sub(controls.target);d.y=0;d.setLength(58);flyTo(V(d.x,y+12,d.z),V(0,y,0),1.1)}
+}
+function selectApt(a){selApt=a;if(selFloor!==a.floor){selFloor=a.floor}renderAll();
+  const y=a.pos.y;flyTo(V(a.pos.x+a.dir.x*58+22,y+12,a.pos.z+a.dir.z*58),V(a.pos.x,y,a.pos.z),1.2)}
+
+function enterPicker(){
+  if(mode==='picker')return;
+  mode='picker';document.body.classList.add('picker');resize();
+  controls.target.copy(lookCur);controls.enabled=true;
+  if(!selFloor)selectFloor(9,false);
+  renderAll();timeTarget=timeCur>.75?1:timeCur>.3?.55:0;setTimeChip();
+  flyTo(V(46,38,64),V(0,24,0),1.4);
+}
+function exitPicker(){mode='scroll';resize();controls.enabled=false;document.body.classList.remove('picker','view');lookCur.copy(controls.target);$('#tip').style.display='none'}
+let savedCam=null;
+function enterView(a){
+  mode='view';document.body.classList.add('view');controls.enabled=false;resize();
+  savedCam={p:camera.position.clone(),t:controls.target.clone()};
+  const p=a.pos.clone().addScaledVector(a.dir,.4);
+  flyTo(p,p.clone().addScaledVector(a.dir,120).add(V(0,-12,0)),1.8,true);
+  camera.fov=58;camera.updateProjectionMatrix();
+  $('#viewtxt').textContent=`Вид из квартиры №${a.num}, ${a.floor} этаж`;
+}
+function exitView(){mode='picker';document.body.classList.remove('view');resize();camera.fov=40;camera.updateProjectionMatrix();flyTo(savedCam.p,savedCam.t,1.4,true);controls.enabled=true}
+function setTimeChip(){document.querySelectorAll('#time .chip').forEach(c=>c.classList.toggle('on',Math.abs(+c.dataset.t-timeTarget)<.05))}
+
+document.querySelectorAll('[data-pick]').forEach(b=>b.onclick=enterPicker);
+$('#back').onclick=exitPicker;$('#viewBack').onclick=exitView;$('#modalClose').onclick=()=>$('#modal').style.display='none';
+$('#rooms').onclick=e=>{const b=e.target.closest('[data-r]');if(!b)return;roomF=+b.dataset.r;document.querySelectorAll('#rooms .chip').forEach(c=>c.classList.toggle('on',c===b));renderAll()};
+$('#time').onclick=e=>{const b=e.target.closest('[data-t]');if(!b)return;timeTarget=+b.dataset.t;setTimeChip()};
+$('#floors').onclick=e=>{const b=e.target.closest('[data-f]');if(b)selectFloor(+b.dataset.f)};
+$('#floorInfo').onclick=e=>{const g=e.target.closest('[data-id]');if(!g)return;const a=apts.find(x=>x.id==g.dataset.id);if(a&&a.status!=='sold')selectApt(a);else if(a){selApt=a;renderAll()}};
+
+/* raycast */
+const ray=new THREE.Raycaster(),ptr=new THREE.Vector2();let downAt=null;
+function hit(e){const r=canvas.getBoundingClientRect();ptr.set((e.clientX-r.left)/r.width*2-1,-(e.clientY-r.top)/r.height*2+1);ray.setFromCamera(ptr,camera);
+  const w=ray.intersectObjects(aptWins)[0],f=ray.intersectObjects(floorHits)[0];
+  if(w&&(!f||w.distance<f.distance+3))return{apt:w.object.userData.apt,floor:w.object.userData.apt.floor};
+  return f?{floor:f.object.userData.floor}:null}
+canvas.addEventListener('pointerdown',e=>downAt=[e.clientX,e.clientY]);
+canvas.addEventListener('pointermove',e=>{
+  if(mode!=='picker'||e.pointerType==='touch'){return}
+  const h=hit(e);hoverFloor=h?h.floor:null;canvas.style.cursor=h?'pointer':'grab';
+  const tip=$('#tip');
+  if(h){const l=byFloor[h.floor],fr=l.filter(a=>a.status==='free').length;
+    tip.innerHTML=h.apt?`№${h.apt.num} · ${h.apt.rooms}к · ${h.apt.area} м² · <b style="color:${h.apt.status==='free'?'#36c98e':h.apt.status==='booked'?'#e0a93b':'#9ca3af'}">${ST[h.apt.status]}</b>`:`<b>${h.floor} этаж</b> · свободно ${fr} из ${l.length}`;
+    tip.style.display='block';tip.style.left=e.clientX+14+'px';tip.style.top=e.clientY+14+'px'}else tip.style.display='none';
+});
+canvas.addEventListener('pointerup',e=>{
+  if(mode!=='picker'||!downAt)return;if(Math.hypot(e.clientX-downAt[0],e.clientY-downAt[1])>6)return;
+  const h=hit(e);if(!h)return;
+  if(h.apt&&h.floor===selFloor)selectApt(h.apt);else selectFloor(h.floor);
+});
+
+/* loop */
+function resize(){const w=innerWidth,h=innerHeight;renderer.setSize(w,h,false);camera.aspect=w/h;
+  if(mode==='picker'&&w>760)camera.setViewOffset(w,h,190,0,w,h);else if(mode==='picker')camera.setViewOffset(w,h,0,h*.22,w,h);else camera.clearViewOffset();
+  camera.updateProjectionMatrix()}
+addEventListener('resize',resize);resize();
+fromScroll();camera.position.copy(wantPos);lookCur.copy(wantTg);
+renderer.setAnimationLoop(()=>{
+  if(mode==='scroll'){fromScroll();camera.position.lerp(wantPos,.07);lookCur.lerp(wantTg,.07);camera.lookAt(lookCur)}
+  else if(tw){let k=Math.min(1,(performance.now()-tw.s)/tw.d);k=ease(k);camera.position.lerpVectors(tw.p0,tw.p1,k);controls.target.lerpVectors(tw.t0,tw.t1,k);camera.lookAt(controls.target);if(k>=1)tw=null}
+  else if(mode==='picker')controls.update();
+  timeCur+=(timeTarget-timeCur)*.05;
+  const n=applyTime(timeCur);paint(n);
+  renderer.render(scene,camera);
+});
+renderAll();
+setTimeout(()=>{$('#loader').style.opacity=0;setTimeout(()=>$('#loader').remove(),700)},400);
+</script>
+</body>
+</html>
