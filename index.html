@@ -413,7 +413,7 @@ function paint(n){
       if(selFloor===a.floor){c=a.status==='free'?C_FREE:a.status==='booked'?C_BOOK:C_SOLD;i=a.status==='sold'?.25:.95}
       else if(roomF&&match&&a.status==='free'){c=C_FREE;i=.8}
     }
-    if(selApt===a){c=C_SEL;i=1.7+Math.sin(performance.now()/250)*.4}
+    if(selApt===a&&mode!=='tour'){c=C_SEL;i=1.7+Math.sin(performance.now()/250)*.4}
     a.mat.emissive.setHex(c);a.mat.emissiveIntensity=i;
   }
   for(const h of floorHits){const f=h.userData.floor;h.material.opacity=mode==='picker'?(f===selFloor?.2:f===hoverFloor?.13:0):0}
@@ -518,7 +518,26 @@ $('#floorInfo').onclick=e=>{const g=e.target.closest('[data-id]');if(!g)return;c
 /* ===================== APARTMENT TOUR ===================== */
 renderer.localClippingEnabled=true;
 const clipPlane=new THREE.Plane(V(0,-1,0),H+6);let clipCur=H+6,clipTarget=H+6;
-[stoneM,bandM,bronzeM,frameM,railM,ribLightM,sideLitM,sideDarkM,techM,roofM,recessM,mullM,podBandM,podM,lampM,...apts.map(a=>a.mat),...floorHits.map(h=>h.material)].forEach(m=>m.clippingPlanes=[clipPlane]);
+const buildMats=[stoneM,bandM,bronzeM,frameM,railM,ribLightM,sideLitM,sideDarkM,techM,roofM,recessM,mullM,podBandM,podM,lampM,...apts.map(a=>a.mat),...floorHits.map(h=>h.material)];buildMats.forEach(m=>m.clippingPlanes=[clipPlane]);
+/* upper floors lift apart in slices ("Matrix" effect) */
+let slices=[],sliceT=0,sliceDir=0,sliceLast=0;
+function killSlices(){slices.forEach(sl=>{scene.remove(sl.g);sl.pairs.forEach(([,m])=>m.dispose())});slices=[]}
+function makeSlices(c){
+  killSlices();const src=[];scene.traverse(o=>{if(o.isMesh&&o.visible&&buildMats.includes(o.material)&&!floorHits.includes(o))src.push(o)});
+  const top=H+8,n=Math.min(7,Math.max(2,Math.round((top-c)/(FH*1.6)))),hg=(top-c)/n;
+  for(let i=0;i<n;i++){const lo=c+i*hg,hi=i===n-1?1e4:lo+hg,planes=[new THREE.Plane(V(0,1,0),-lo),new THREE.Plane(V(0,-1,0),hi)],mm=new Map(),g=new THREE.Group();
+    for(const o of src){let m=mm.get(o.material);if(!m){m=o.material.clone();m.clippingPlanes=planes;mm.set(o.material,m)}
+      const k=new THREE.Mesh(o.geometry,m);o.updateWorldMatrix(true,false);o.matrixWorld.decompose(k.position,k.quaternion,k.scale);g.add(k)}
+    const slab=new THREE.Mesh(new THREE.BoxGeometry(W-.3,.28,D-.3),M(0x9a948a,{roughness:.95}));slab.position.y=lo+.14;g.add(slab);
+    const sd=i%2?1:-1;g.userData={i,lift:20+i*(3.4+i*.35),dx:sd*(.6+i*.25),dz:-sd*(.3+i*.15),ry:sd*(.025+i*.008),rz:-sd*.012*i};
+    scene.add(g);slices.push({g,planes,base:planes.map(p=>p.clone()),pairs:[...mm.entries()]})}
+}
+function updSlices(){const now=performance.now(),dt=Math.min(.05,(now-sliceLast)/1000);sliceLast=now;
+  if(!slices.length)return;sliceT=Math.max(0,Math.min(1.6,sliceT+sliceDir*dt*.75));
+  for(const{g,pairs,planes,base}of slices){const u=g.userData,k=ease(Math.max(0,Math.min(1,(sliceT-u.i*.08)/.9)));
+    g.position.set(u.dx*k,u.lift*k,u.dz*k);g.rotation.set(0,u.ry*k,u.rz*k);g.updateMatrixWorld();planes.forEach((p,j)=>p.copy(base[j]).applyMatrix4(g.matrixWorld));
+    for(const[a,b]of pairs)if(a.emissive){b.emissive.copy(a.emissive);b.emissiveIntensity=a.emissiveIntensity}}
+  if(sliceDir<0&&sliceT<=0){killSlices();sliceDir=0;clipCur=clipTarget=H+6}}
 let tourG=null,tourExtra=[],tourApt=null,finIdx=0,steps=[],stepI=0,iFloors=[],labelEls=[],savedPick=null;const tourCenter=V(0,0,0);
 const FIN=[
  {name:'Скандинавия',floor:'#c9a57c',wall:'#f3efe8',accent:'#7d8f6f',furn:'#ece6db',text:'#bdb4a6',wood:'#b48a5e',top:'#dcd8d0'},
@@ -535,18 +554,16 @@ function woodTex(hex){return canvasTex(512,512,(g,w,h)=>{const base=new THREE.Co
 const tileTex=canvasTex(256,256,(g,w,h)=>{g.fillStyle='#e6e3de';g.fillRect(0,0,w,h);g.strokeStyle='#c9c4bc';g.lineWidth=3;for(let i=0;i<=4;i++){g.beginPath();g.moveTo(i*64,0);g.lineTo(i*64,h);g.stroke();g.beginPath();g.moveTo(0,i*64);g.lineTo(w,i*64);g.stroke()}});
 tileTex.wrapS=tileTex.wrapT=THREE.RepeatWrapping;
 
-function buildTour(a){
-  if(tourG){scene.remove(tourG);tourG.traverse(o=>{if(o.geometry)o.geometry.dispose()})}
-  tourExtra.forEach(o=>scene.remove(o));tourExtra=[];
-  seed=a.id*97+finIdx*13+5;
-  const F=FIN[finIdx],S=new THREE.Group();const hard=new Set();
+function buildApt(a,fi,main){
+  seed=a.id*97+fi*13+5;
+  const F=FIN[fi],S=new THREE.Group();const hard=new Set();
   const mc={};const mat=(c,o)=>{const k=c+JSON.stringify(o||{});return mc[k]||(mc[k]=M(c,{roughness:c===F.text?.95:c===F.wood?.55:c===F.furn?.45:.8,...o}))};
-  const add=(geo,m,x,y,z,ry=0)=>{const o=new THREE.Mesh(geo,m);o.position.set(x,y,z);o.rotation.y=ry;o.castShadow=true;o.receiveShadow=true;S.add(o);return o};
+  const add=(geo,m,x,y,z,ry=0)=>{const o=new THREE.Mesh(geo,m);o.position.set(x,y,z);o.rotation.y=ry;o.castShadow=main;o.receiveShadow=true;S.add(o);return o};
   const bx=(w,h,d,c,x,yb,z,o)=>{const m=typeof c==='string'?mat(c,o):c,mn=Math.min(w,h,d);const g=(!hard.has(m)&&mn>.05)?new RoundedBoxGeometry(w,h,d,3,Math.min(.045,mn/3)):new THREE.BoxGeometry(w,h,d);return add(g,m,x,yb+h/2,z)};
   const cy=(rt,rb,h,c,x,yb,z,o)=>add(new THREE.CylinderGeometry(rt,rb,h,20),typeof c==='string'?mat(c,o):c,x,yb+h/2,z);
   const fillL=new THREE.PointLight(0xfff0dc,10,16,1.6);fillL.position.set(0,3.2,1);S.add(fillL);
 
-  const Wt=Math.max(6.2,Math.round(a.area/8.5*10)/10),Dp=8.5,z0=-Dp/2,zc=1.25,zs=2.35,z1=Dp/2,x0=-Wt/2,x1=Wt/2,WH=2.7;
+  const Wt=9.8,Dp=7.25,z0=-Dp/2,zc=z0+Dp*.647,zs=z0+Dp*.776,z1=Dp/2,x0=-Wt/2,x1=Wt/2,WH=2.7;
   const FR={1:[['st',1]],2:[['kl',.58],['bed',.42]],3:[['kl',.44],['bed',.29],['kid',.27]],4:[['kl',.36],['bed',.22],['kid',.21],['cab',.21]]}[a.rooms];
   const SV=a.rooms===1?[['hall',.5],['bath',.5]]:[['hall',.42],['bath',.3],['ward',.28]];
   const rooms=[];let x=x0;
@@ -555,8 +572,8 @@ function buildTour(a){
   // floors
   const woodMat=M('#ffffff',{map:woodTex(F.floor),roughness:.55});woodMat.map.wrapS=woodMat.map.wrapT=THREE.RepeatWrapping;woodMat.map.repeat.set(Wt/5,Dp/5);
   const tileMat=M('#ffffff',{map:tileTex.clone(),roughness:.3});
-  iFloors=[];
-  const floorOf=(r,m)=>{const g=new THREE.PlaneGeometry(r.x1-r.x0,r.z1-r.z0).rotateX(-Math.PI/2);const o=new THREE.Mesh(g,m);o.position.set((r.x0+r.x1)/2,.005,(r.z0+r.z1)/2);o.receiveShadow=true;S.add(o);o.userData.room=r;iFloors.push(o)};
+  if(main)iFloors=[];
+  const floorOf=(r,m)=>{const g=new THREE.PlaneGeometry(r.x1-r.x0,r.z1-r.z0).rotateX(-Math.PI/2);const o=new THREE.Mesh(g,m);o.position.set((r.x0+r.x1)/2,.005,(r.z0+r.z1)/2);o.receiveShadow=true;S.add(o);o.userData.room=r;if(main)iFloors.push(o)};
   // corridor floor (part of hall)
   const corr=new THREE.Mesh(new THREE.PlaneGeometry(Wt,zs-zc).rotateX(-Math.PI/2),woodMat);corr.position.set(0,.004,(zc+zs)/2);corr.receiveShadow=true;S.add(corr);
   for(const r of rooms){if(r.k==='bath'){const m=tileMat.clone();m.map=tileTex.clone();m.map.repeat.set((r.x1-r.x0)/1.2,(r.z1-r.z0)/1.2);m.map.needsUpdate=true;floorOf(r,m)}else floorOf(r,woodMat)}
@@ -570,12 +587,12 @@ function buildTour(a){
   const front=rooms.filter(r=>r.z1===zc);
   const glassM=new THREE.MeshStandardMaterial({color:0xbcd7e4,transparent:true,opacity:.22,roughness:.03,metalness:.1,depthWrite:false});
   const frM=mat('#2c2f33',{roughness:.5});
-  bx(Wt+.12,.6,.2,wallM,0,0,z0);bx(Wt+.12,.35,.2,wallM,0,2.35,z0);bx(Wt+.14,.025,.22,capM,0,WH,z0);
+  if(0){bx(Wt+.12,.6,.2,wallM,0,0,z0);bx(Wt+.12,.35,.2,wallM,0,2.35,z0);bx(Wt+.14,.025,.22,capM,0,WH,z0);
   const bounds=[x0,...front.map(r=>r.x1)];
   bounds.forEach(b=>bx(b===x0||b===x1?.5:.6,1.75,.2,wallM,b===x0?b+.25:b===x1?b-.25:b,.6,z0));
   for(const r of front){const g0=r.x0+(r.x0===x0?.5:.3),g1=r.x1-(r.x1===x1?.5:.3),gw=g1-g0,gc=(g0+g1)/2;
     const gl=new THREE.Mesh(new THREE.PlaneGeometry(gw,1.75),glassM);gl.position.set(gc,1.475,z0);S.add(gl);
-    bx(gw,.05,.08,frM,gc,.6,z0);bx(gw,.05,.08,frM,gc,2.3,z0);const n=Math.max(1,Math.round(gw/1.3));for(let i=1;i<n;i++)bx(.05,1.75,.08,frM,g0+gw*i/n,.6,z0)}
+    bx(gw,.05,.08,frM,gc,.6,z0);bx(gw,.05,.08,frM,gc,2.3,z0);const n=Math.max(1,Math.round(gw/1.3));for(let i=1;i<n;i++)bx(.05,1.75,.08,frM,g0+gw*i/n,.6,z0)}}
   // side walls
   wall(x0,z0,x0,z1);wall(x1,z0,x1,z1);
   // partitions between front rooms
@@ -591,7 +608,7 @@ function buildTour(a){
   bx(.95,2.1,.06,'#3a2f27',dX-.35,0,z1+.35,{roughness:.5});S.children[S.children.length-1].rotation.y=-.9;
 
   const lamps=[];
-  const pendant=(x,z)=>{cy(.006,.006,.7,'#222',x,2.0,z);const s=cy(.2,.12,.22,F.accent,x,1.8,z,{emissive:'#ffcf94',emissiveIntensity:.35});const p=new THREE.PointLight(0xffcf94,5,6,2);p.position.set(x,1.65,z);S.add(p);lamps.push(p)};
+  const pendant=(x,z)=>{cy(.006,.006,.7,'#222',x,2.0,z);const s=cy(.2,.12,.22,F.accent,x,1.8,z,{emissive:'#ffcf94',emissiveIntensity:.35});if(!main)return;const p=new THREE.PointLight(0xffcf94,5,6,2);p.position.set(x,1.65,z);S.add(p);lamps.push(p)};
   const plant=(x,z,s=1)=>{cy(.2*s,.15*s,.42*s,'#c8b8a4',x,0,z);add(new THREE.IcosahedronGeometry(.42*s,1),mat('#5d7a4a',{roughness:.9}),x,.85*s,z);add(new THREE.IcosahedronGeometry(.3*s,1),mat('#6f8b55',{roughness:.9}),x+.15*s,1.15*s,z-.1)};
   const chair=(x,z,ry)=>{bx(.44,.06,.44,F.wood,x,.42,z);[[-.18,-.18],[.18,-.18],[-.18,.18],[.18,.18]].forEach(([dx,dz])=>cy(.018,.018,.42,F.wood,x+dx,0,z+dz));const b=bx(.44,.45,.05,F.text,x,.48,z+.2*Math.cos(ry));b.position.x=x+.2*Math.sin(ry)}
   const bed=(cx,cz,wid,len,alongX,headSign)=>{const W2=alongX?len:wid,D2=alongX?wid:len;
@@ -663,24 +680,49 @@ function buildTour(a){
     cy(.28,.28,.03,F.wood,bxc+1.2,.55,bz);cy(.03,.03,.55,'#333',bxc+1.2,0,bz);chair(bxc+.6,bz,Math.PI/2);chair(bxc+1.8,bz,-Math.PI/2);plant(bxc-bw/2+.4,bz,.8);
     rooms.push({k:'balc',x0:bxc-bw/2,x1:bxc+bw/2,z0:z0-1.3,z1:z0});
   }
-  // steps
+  if(main){const af=a.area/(Wt*Dp);
   const order=['kl','st','bed','kid','cab','balc','hall','bath','ward'];
   steps=[{k:'all',name:'Вся квартира',text:`${a.rooms}-комнатная, ${a.area} м². Нажмите на комнату или «Далее».`,cx:0,cz:a.south?-.6:0,w:Wt,d:Dp+(a.south?1.3:0)}];
   rooms.sort((p,q)=>order.indexOf(p.k)-order.indexOf(q.k)).forEach(r=>{const[nm,tx]=ROOMTXT[r.k];const w=r.x1-r.x0,d=r.z1-r.z0;
-    const areaR=r.k==='hall'?w*(z1-zc):w*d;steps.push({k:r.k,name:nm,text:tx,area:Math.round(areaR*10)/10,cx:(r.x0+r.x1)/2,cz:(r.z0+r.z1)/2,w,d,r})});
-  iFloors.forEach(f=>f.userData.step=steps.findIndex(s=>s.r===f.userData.room));
-  // place inside the building, on its floor
-  const y0=H0+(a.floor-POD-1)*FH,face=a.south?1:-1,sc=Math.min(7.6/Wt,6.3/Dp);
-  S.scale.setScalar(sc);S.rotation.y=a.south?Math.PI:0;S.position.set(a.pos.x,y0+.03,face*(D/2-.32-sc*Dp/2));
-  S.userData={Wt,Dp,lamps,sc};scene.add(S);S.updateMatrixWorld(true);tourG=S;tourCenter.copy(S.position);
-  // floor slab + neighbour outlines
-  const ex=(geo,m,x,y,z)=>{const o=new THREE.Mesh(geo,m);o.position.set(x,y,z);o.receiveShadow=true;o.castShadow=true;scene.add(o);tourExtra.push(o)};
+    const areaR=(r.k==='hall'?w*(z1-zc):w*d)*af;steps.push({k:r.k,name:nm,text:tx,area:Math.round(areaR*10)/10,cx:(r.x0+r.x1)/2,cz:(r.z0+r.z1)/2,w,d,r})});
+  iFloors.forEach(f=>f.userData.step=steps.findIndex(s=>s.r===f.userData.room));}
+  // place inside the building, in its section
+  const y0=H0+(a.floor-POD-1)*FH,face=a.south?1:-1,sc=.8;
+  S.scale.setScalar(sc);S.rotation.y=a.south?Math.PI:0;S.position.set(a.pos.x,y0+.03,face*(D/2-.3-sc*Dp/2));
+  S.userData={Wt,Dp,lamps,sc};scene.add(S);S.updateMatrixWorld(true);return S;
+}
+let extraLbl=[];
+function buildTour(a){
+  const kill=o=>{scene.remove(o);o.traverse(c=>{if(c.geometry)c.geometry.dispose()})};
+  if(tourG)kill(tourG);tourExtra.forEach(kill);tourExtra=[];
+  const y0=H0+(a.floor-POD-1)*FH;
+  byFloor[a.floor].forEach(b=>{if(b!==a)tourExtra.push(buildApt(b,(finIdx+b.idx+1)%FIN.length,false))});
+  tourG=buildApt(a,finIdx,true);tourCenter.copy(tourG.position);
+  const ex=(geo,m,x,y,z)=>{const o=new THREE.Mesh(geo,m);o.position.set(x,y,z);o.receiveShadow=true;o.castShadow=true;scene.add(o);tourExtra.push(o);return o};
   ex(new THREE.BoxGeometry(W-.32,.3,D-.32),M(0x8d877e,{roughness:.95}),0,y0-.13,0);
-  const nM=M(0xc9c2b6),nC=M(0x22272d);
-  ex(new THREE.BoxGeometry(W-.4,.9,.18),nM,0,y0+.45,0);ex(new THREE.BoxGeometry(W-.4,.03,.2),nC,0,y0+.91,0);
-  for(const xx of[-4,4])for(const zz of[-1,1]){ex(new THREE.BoxGeometry(.18,.9,D/2-.4),nM,xx,y0+.45,zz*(D/4));ex(new THREE.BoxGeometry(.2,.03,D/2-.4),nC,xx,y0+.91,zz*(D/4))}
+  // common corridor
+  const cw=D-.5-2*5.8,fy=y0+.04,gold=M(0xc9a25a,{emissive:0xc9a25a,emissiveIntensity:.6,roughness:.4});
+  ex(new THREE.BoxGeometry(W-.5,.02,cw),M(0xd9d3c8,{roughness:.5}),0,fy,0);
+  ex(new THREE.BoxGeometry(W-6.5,.012,.9),M(0x5b6670,{roughness:.95}),-.4,fy+.015,0);
+  for(const x of[-7,-1,5])ex(new THREE.CylinderGeometry(.16,.16,.03,20),M(0xffffff,{emissive:0xffe2b8,emissiveIntensity:1.4}),x,fy+.03,0);
+  // lift (west end)
+  const xL=-W/2+.35,metal=M(0xa9adb1,{metalness:.8,roughness:.3});
+  ex(new THREE.BoxGeometry(.3,2.3,cw-.1),M(0x3a3f45),xL,y0+1.15,0);
+  for(const z of[-.42,.42])ex(new THREE.BoxGeometry(.06,2.05,.82),metal,xL+.18,y0+1.04,z);
+  ex(new THREE.BoxGeometry(.04,2.05,.02),M(0x222222),xL+.22,y0+1.04,0);
+  // stairs (east end): flight up on one half, stairwell opening on the other
+  const xs=W/2-.3,n=9,run=.27,rise=.3,hw=cw/2-.05,stM=M(0xcfc8bb,{roughness:.8}),rl=M(0x2c3035,{metalness:.5,roughness:.4});
+  for(let i=0;i<n;i++)ex(new THREE.BoxGeometry(run,rise*(i+1),hw),stM,xs-(n-i)*run+run/2,y0+rise*(i+1)/2,-cw/4);
+  ex(new THREE.BoxGeometry(n*run,.02,hw),M(0x1b1f24),xs-n*run/2,fy+.02,cw/4);
+  ex(new THREE.BoxGeometry(n*run,.05,.05),rl,xs-n*run/2,y0+1,0);
+  for(let i=0;i<=3;i++)ex(new THREE.BoxGeometry(.04,1,.04),rl,xs-n*run+i*n*run/3,y0+.5,0);
+  ex(new THREE.BoxGeometry(n*run,.05,.05),rl,xs-n*run/2,y0+rise*n+.95,-cw/4-hw/2+.03).rotation.z=Math.atan2(rise,run);
+  // highlight chosen apartment
+  const S=tourG,w2=S.userData.Wt*.8,d2=S.userData.Dp*.8,p=S.position;
+  for(const[w,d,dx,dz]of[[w2,.08,0,d2/2],[w2,.08,0,-d2/2],[.08,d2,w2/2,0],[.08,d2,-w2/2,0]])ex(new THREE.BoxGeometry(w,.04,d),gold,p.x+dx,fy+.03,p.z+dz);
   // labels
   const L=$('#labels');L.innerHTML='';labelEls=steps.slice(1).map((s,i)=>{const e=document.createElement('div');e.className='lbl';e.innerHTML=`${s.name}<small>${s.area} м²</small>`;e.onclick=()=>goStep(i+1);L.appendChild(e);return e});
+  extraLbl=[['Лифт',V(xL+.6,y0+2.4,0)],['Лестница',V(xs-1.2,y0+2.9,0)],['Коридор',V(-3,y0+1.2,0)]].map(([t,p])=>{const e=document.createElement('div');e.className='lbl';e.style.opacity=.85;e.textContent=t;L.appendChild(e);return{e,p}});
 }
 function camFor(s){
   const el=s.k==='all'?1.0:.78,az=Math.max(-.3,Math.min(.3,-s.cx*.06));
@@ -712,8 +754,8 @@ function renderTourUI(){
 }
 function enterTour(a){
   tourApt=a;savedPick={p:camera.position.clone(),t:controls.target.clone()};
-  selApt=a;buildTour(a);a.meshes.forEach(m=>m.visible=false);
-  clipTarget=H0+(a.floor-POD-1)*FH+2.85;
+  selApt=a;buildTour(a);
+  clipCur=clipTarget=H0+(a.floor-POD-1)*FH+2.85;clipPlane.constant=clipCur;makeSlices(clipCur);sliceT=0;sliceDir=1;sliceLast=performance.now();
   mode='tour';controls.enabled=true;controls.minDistance=1.5;controls.maxDistance=70;controls.maxPolarAngle=1.4;
   Object.assign(sun.shadow.camera,{left:-16,right:16,top:16,bottom:-16});sun.shadow.camera.updateProjectionMatrix();
   document.body.classList.remove('picker');document.body.classList.add('tour');$('#tip').style.display='none';resize();
@@ -723,7 +765,7 @@ function exitTour(){
   mode='picker';document.body.classList.remove('tour');document.body.classList.add('picker');
   tourApt.meshes.forEach(m=>m.visible=true);
   if(tourG){scene.remove(tourG);tourG.traverse(o=>{if(o.geometry)o.geometry.dispose()});tourG=null}tourExtra.forEach(o=>scene.remove(o));tourExtra=[];
-  clipTarget=H+6;controls.minDistance=28;controls.maxDistance=170;controls.maxPolarAngle=1.48;
+  sliceDir=-1;sliceLast=performance.now();controls.minDistance=28;controls.maxDistance=170;controls.maxPolarAngle=1.48;
   Object.assign(sun.shadow.camera,{left:-80,right:80,top:80,bottom:-80});sun.shadow.camera.updateProjectionMatrix();
   resize();flyTo(savedPick.p,savedPick.t,1.6,true);renderAll();
 }
@@ -767,11 +809,12 @@ const frame=()=>{
   if(mode==='scroll'){fromScroll();camera.position.lerp(wantPos,.07);lookCur.lerp(wantTg,.07);camera.lookAt(lookCur)}
   else if(tw){let k=Math.min(1,(performance.now()-tw.s)/tw.d);k=ease(k);camera.position.lerpVectors(tw.p0,tw.p1,k);controls.target.lerpVectors(tw.t0,tw.t1,k);camera.lookAt(controls.target);if(k>=1)tw=null}
   else if(mode==='picker'||mode==='tour')controls.update();
-  clipCur+=(clipTarget-clipCur)*.06;clipPlane.constant=clipCur;
+  updSlices();clipPlane.constant=clipCur;
   if(mode==='tour'&&tourG){const w=innerWidth,h=innerHeight;
     steps.slice(1).forEach((s,i)=>{tourG.localToWorld(pv.set(s.cx,2.95,s.cz)).project(camera);const e=labelEls[i];
-      if(pv.z>1||Math.abs(clipCur-clipTarget)>1.5){e.style.opacity=0;return}
-      e.style.left=((pv.x+1)/2*w)+'px';e.style.top=((1-pv.y)/2*h)+'px';e.style.opacity=1})}
+      if(pv.z>1||sliceT<.6){e.style.opacity=0;return}
+      e.style.left=((pv.x+1)/2*w)+'px';e.style.top=((1-pv.y)/2*h)+'px';e.style.opacity=1});
+    extraLbl.forEach(({e,p})=>{pv.copy(p).project(camera);if(pv.z>1||sliceT<.6){e.style.opacity=0;return}e.style.left=((pv.x+1)/2*w)+'px';e.style.top=((1-pv.y)/2*h)+'px';e.style.opacity=.85})}
   timeCur+=(timeTarget-timeCur)*.05;
   const n=applyTime(timeCur);paint(n);
   renderer.render(scene,camera);
@@ -779,7 +822,7 @@ const frame=()=>{
 renderer.setAnimationLoop(frame);
 renderAll();
 setTimeout(()=>{$('#loader').style.opacity=0;setTimeout(()=>$('#loader').remove(),700)},400);
-window.__demo={apts,enterTour,goStep,enterPicker,camera,controls,get tourG(){return tourG},clipPlane,frame};
+window.__demo={apts,enterTour,goStep,enterPicker,camera,controls,get tourG(){return tourG},clipPlane,frame,get slices(){return slices},get sliceT(){return sliceT},scene};
 </script>
 </body>
 </html>
