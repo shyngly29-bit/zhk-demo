@@ -393,7 +393,7 @@ let timeCur=0,timeTarget=0;
 function applyTime(t){
   const i=t<.5?0:1,k=t<.5?t/.5:(t-.5)/.5,A=TK[i],Bk=TK[i+1];
   mixC(A.top,Bk.top,k,skyU.top.value);mixC(A.bot,Bk.bot,k,skyU.bot.value);scene.fog.color.copy(skyU.bot.value);
-  mixC(A.sun,Bk.sun,k,sun.color);sun.position.lerpVectors(A.sp,Bk.sp,k);sun.intensity=A.si+(Bk.si-A.si)*k;hemi.intensity=A.hi+(Bk.hi-A.hi)*k;
+  mixC(A.sun,Bk.sun,k,sun.color);sun.position.lerpVectors(A.sp,Bk.sp,k);if(tourG){sun.position.add(tourCenter);sun.target.position.copy(tourCenter)}else sun.target.position.set(0,0,0);sun.intensity=A.si+(Bk.si-A.si)*k;hemi.intensity=A.hi+(Bk.hi-A.hi)*k;
   const n=Math.max(0,(t-.35)/.65);
   cityMs.forEach(m=>m.emissiveIntensity=n*.9);
   sideLitM.emissiveIntensity=n*1.6;lampM.emissiveIntensity=n*4;podM.emissiveIntensity=n*.55;ribLightM.emissiveIntensity=n*3;doorM.emissiveIntensity=n*.8;
@@ -408,7 +408,7 @@ const C_FREE=0x36c98e,C_BOOK=0xe0a93b,C_SOLD=0x4b5563,C_SEL=0xffb43c;
 function paint(n){
   for(const a of apts){
     let c=0xffd6a0,i=a.lit?n*1.9:n*.08;
-    if(mode!=='scroll'){
+    if(mode==='picker'){
       const match=roomF===0||a.rooms===roomF;
       if(selFloor===a.floor){c=a.status==='free'?C_FREE:a.status==='booked'?C_BOOK:C_SOLD;i=a.status==='sold'?.25:.95}
       else if(roomF&&match&&a.status==='free'){c=C_FREE;i=.8}
@@ -516,9 +516,10 @@ $('#floors').onclick=e=>{const b=e.target.closest('[data-f]');if(b)selectFloor(+
 $('#floorInfo').onclick=e=>{const g=e.target.closest('[data-id]');if(!g)return;const a=apts.find(x=>x.id==g.dataset.id);if(a)selectApt(a)};
 
 /* ===================== APARTMENT TOUR ===================== */
-const icam=new THREE.PerspectiveCamera(38,1,.05,200);
-const ictl=new OrbitControls(icam,canvas);ictl.enabled=false;ictl.enableDamping=true;ictl.enablePan=false;ictl.minPolarAngle=.35;ictl.maxPolarAngle=1.15;ictl.minDistance=3;ictl.maxDistance=30;
-let iscene=null,tourApt=null,finIdx=0,steps=[],stepI=0,itw=null,iFloors=[],labelEls=[],savedPick=null;
+renderer.localClippingEnabled=true;
+const clipPlane=new THREE.Plane(V(0,-1,0),H+6);let clipCur=H+6,clipTarget=H+6;
+[stoneM,bandM,bronzeM,frameM,railM,ribLightM,sideLitM,sideDarkM,techM,roofM,recessM,mullM,podBandM,podM,lampM,...apts.map(a=>a.mat),...floorHits.map(h=>h.material)].forEach(m=>m.clippingPlanes=[clipPlane]);
+let tourG=null,tourExtra=[],tourApt=null,finIdx=0,steps=[],stepI=0,iFloors=[],labelEls=[],savedPick=null;const tourCenter=V(0,0,0);
 const FIN=[
  {name:'Скандинавия',floor:'#c9a57c',wall:'#f3efe8',accent:'#7d8f6f',furn:'#ece6db',text:'#bdb4a6',wood:'#b48a5e',top:'#dcd8d0'},
  {name:'Тёплый минимализм',floor:'#a8774f',wall:'#eee4d5',accent:'#b8693f',furn:'#d9ccb9',text:'#8e7c69',wood:'#7a5539',top:'#efe9df'},
@@ -535,18 +536,15 @@ const tileTex=canvasTex(256,256,(g,w,h)=>{g.fillStyle='#e6e3de';g.fillRect(0,0,w
 tileTex.wrapS=tileTex.wrapT=THREE.RepeatWrapping;
 
 function buildTour(a){
-  if(iscene){iscene.traverse(o=>{if(o.geometry)o.geometry.dispose()})}
+  if(tourG){scene.remove(tourG);tourG.traverse(o=>{if(o.geometry)o.geometry.dispose()})}
+  tourExtra.forEach(o=>scene.remove(o));tourExtra=[];
   seed=a.id*97+finIdx*13+5;
-  const F=FIN[finIdx],S=new THREE.Scene();S.background=new THREE.Color(0x10161e);S.environment=envTex;S.environmentIntensity=.55;const hard=new Set();
+  const F=FIN[finIdx],S=new THREE.Group();const hard=new Set();
   const mc={};const mat=(c,o)=>{const k=c+JSON.stringify(o||{});return mc[k]||(mc[k]=M(c,{roughness:c===F.text?.95:c===F.wood?.55:c===F.furn?.45:.8,...o}))};
   const add=(geo,m,x,y,z,ry=0)=>{const o=new THREE.Mesh(geo,m);o.position.set(x,y,z);o.rotation.y=ry;o.castShadow=true;o.receiveShadow=true;S.add(o);return o};
   const bx=(w,h,d,c,x,yb,z,o)=>{const m=typeof c==='string'?mat(c,o):c,mn=Math.min(w,h,d);const g=(!hard.has(m)&&mn>.05)?new RoundedBoxGeometry(w,h,d,3,Math.min(.045,mn/3)):new THREE.BoxGeometry(w,h,d);return add(g,m,x,yb+h/2,z)};
   const cy=(rt,rb,h,c,x,yb,z,o)=>add(new THREE.CylinderGeometry(rt,rb,h,20),typeof c==='string'?mat(c,o):c,x,yb+h/2,z);
-  // lights
-  S.add(new THREE.HemisphereLight(0xfff3e3,0xcdbfae,.45));
-  const sl=new THREE.DirectionalLight(0xffe2bc,2.6);sl.position.set(-5,10,-11);sl.castShadow=true;sl.shadow.mapSize.set(2048,2048);
-  Object.assign(sl.shadow.camera,{left:-12,right:12,top:12,bottom:-12,near:1,far:40});sl.shadow.bias=-.0004;sl.shadow.normalBias=.02;S.add(sl,sl.target);
-  const fill=new THREE.DirectionalLight(0xdfe8ff,.5);fill.position.set(6,8,10);S.add(fill);
+  const fillL=new THREE.PointLight(0xfff0dc,10,16,1.6);fillL.position.set(0,3.2,1);S.add(fillL);
 
   const Wt=Math.max(6.2,Math.round(a.area/8.5*10)/10),Dp=8.5,z0=-Dp/2,zc=1.25,zs=2.35,z1=Dp/2,x0=-Wt/2,x1=Wt/2,WH=2.7;
   const FR={1:[['st',1]],2:[['kl',.58],['bed',.42]],3:[['kl',.44],['bed',.29],['kid',.27]],4:[['kl',.36],['bed',.22],['kid',.21],['cab',.21]]}[a.rooms];
@@ -554,8 +552,7 @@ function buildTour(a){
   const rooms=[];let x=x0;
   for(const[k,f]of FR){const w=Wt*f;rooms.push({k,x0:x,x1:x+w,z0,z1:zc});x+=w}
   x=x0;for(const[k,f]of SV){const w=Wt*f;rooms.push({k,x0:x,x1:x+w,z0:k==='hall'?zc:zs,z1});x+=w}
-  // plinth + floors
-  bx(Wt+1.2,.35,Dp+1.2+(a.south?1.4:0),'#232b35',0,-.36,a.south?-.7:0);
+  // floors
   const woodMat=M('#ffffff',{map:woodTex(F.floor),roughness:.55});woodMat.map.wrapS=woodMat.map.wrapT=THREE.RepeatWrapping;woodMat.map.repeat.set(Wt/5,Dp/5);
   const tileMat=M('#ffffff',{map:tileTex.clone(),roughness:.3});
   iFloors=[];
@@ -663,10 +660,6 @@ function buildTour(a){
   // balcony (south apartments)
   if(a.south){
     const bw=Math.min(6.5,Wt-.6),bxc=x0+.3+bw/2,bz=z0-.7;
-    bx(bw,.15,1.3,'#cfc6b4',bxc,-.15,bz);
-    const rail=new THREE.Mesh(new THREE.BoxGeometry(bw,1.05,.03),glassM);rail.position.set(bxc,.52,z0-1.33);S.add(rail);
-    for(const s of[-1,1]){const r2=new THREE.Mesh(new THREE.BoxGeometry(.03,1.05,1.3),glassM);r2.position.set(bxc+s*bw/2,.52,bz);S.add(r2)}
-    bx(bw,.04,.05,'#806044',bxc,1.05,z0-1.33,{metalness:.5,roughness:.4});
     cy(.28,.28,.03,F.wood,bxc+1.2,.55,bz);cy(.03,.03,.55,'#333',bxc+1.2,0,bz);chair(bxc+.6,bz,Math.PI/2);chair(bxc+1.8,bz,-Math.PI/2);plant(bxc-bw/2+.4,bz,.8);
     rooms.push({k:'balc',x0:bxc-bw/2,x1:bxc+bw/2,z0:z0-1.3,z1:z0});
   }
@@ -676,22 +669,31 @@ function buildTour(a){
   rooms.sort((p,q)=>order.indexOf(p.k)-order.indexOf(q.k)).forEach(r=>{const[nm,tx]=ROOMTXT[r.k];const w=r.x1-r.x0,d=r.z1-r.z0;
     const areaR=r.k==='hall'?w*(z1-zc):w*d;steps.push({k:r.k,name:nm,text:tx,area:Math.round(areaR*10)/10,cx:(r.x0+r.x1)/2,cz:(r.z0+r.z1)/2,w,d,r})});
   iFloors.forEach(f=>f.userData.step=steps.findIndex(s=>s.r===f.userData.room));
-  S.userData={Wt,Dp,lamps};
-  iscene=S;
+  // place inside the building, on its floor
+  const y0=H0+(a.floor-POD-1)*FH,face=a.south?1:-1,sc=Math.min(7.6/Wt,6.3/Dp);
+  S.scale.setScalar(sc);S.rotation.y=a.south?Math.PI:0;S.position.set(a.pos.x,y0+.03,face*(D/2-.32-sc*Dp/2));
+  S.userData={Wt,Dp,lamps,sc};scene.add(S);S.updateMatrixWorld(true);tourG=S;tourCenter.copy(S.position);
+  // floor slab + neighbour outlines
+  const ex=(geo,m,x,y,z)=>{const o=new THREE.Mesh(geo,m);o.position.set(x,y,z);o.receiveShadow=true;o.castShadow=true;scene.add(o);tourExtra.push(o)};
+  ex(new THREE.BoxGeometry(W-.32,.3,D-.32),M(0x8d877e,{roughness:.95}),0,y0-.13,0);
+  const nM=M(0xc9c2b6),nC=M(0x22272d);
+  ex(new THREE.BoxGeometry(W-.4,.9,.18),nM,0,y0+.45,0);ex(new THREE.BoxGeometry(W-.4,.03,.2),nC,0,y0+.91,0);
+  for(const xx of[-4,4])for(const zz of[-1,1]){ex(new THREE.BoxGeometry(.18,.9,D/2-.4),nM,xx,y0+.45,zz*(D/4));ex(new THREE.BoxGeometry(.2,.03,D/2-.4),nC,xx,y0+.91,zz*(D/4))}
   // labels
   const L=$('#labels');L.innerHTML='';labelEls=steps.slice(1).map((s,i)=>{const e=document.createElement('div');e.className='lbl';e.innerHTML=`${s.name}<small>${s.area} м²</small>`;e.onclick=()=>goStep(i+1);L.appendChild(e);return e});
 }
 function camFor(s){
   const el=s.k==='all'?1.0:.78,az=Math.max(-.3,Math.min(.3,-s.cx*.06));
-  const dist=s.k==='all'?Math.max(s.w,s.d)*1.35+6:Math.max(s.w,s.d*1.2)*1.25+3.2;
-  const k=icam.aspect<.8?1.45:1;
+  const dist=s.k==='all'?Math.max(s.w,s.d)*1.5+14:Math.max(s.w,s.d*1.2)*1.25+3.2;
+  const k=camera.aspect<.8?1.45:1;
   const t=V(s.cx,s.k==='all'?0:.5,s.cz-(s.k==='all'?0:.2));
-  return{t,p:V(t.x+Math.sin(az)*dist*k*Math.cos(el),dist*k*Math.sin(el)+(s.k==='all'?0:.5),t.z+Math.cos(az)*dist*k*Math.cos(el))};
+  const p=V(t.x+Math.sin(az)*dist*k*Math.cos(el),dist*k*Math.sin(el)+(s.k==='all'?0:.5),t.z+Math.cos(az)*dist*k*Math.cos(el));
+  return{t:tourG.localToWorld(t),p:tourG.localToWorld(p)};
 }
-function goStep(i,instant){
-  stepI=(i+steps.length)%steps.length;const s=steps[stepI],c=camFor(s);
-  if(instant){icam.position.copy(c.p);ictl.target.copy(c.t);icam.lookAt(c.t)}
-  else itw={p0:icam.position.clone(),t0:ictl.target.clone(),p1:c.p,t1:c.t,s:performance.now(),d:1100};
+function goStep(i,dur=1.1){
+  stepI=(i+steps.length)%steps.length;const c=camFor(steps[stepI]);flyTo(c.p,c.t,dur,true);stepUI();
+}
+function stepUI(){const s=steps[stepI];
   $('#tCard').innerHTML=`<div class="roomcard"><span class="area">${s.area?s.area+' м²':''}</span><b>${s.name}</b><p>${s.text}</p></div>`;
   $('#tNext').textContent=stepI===steps.length-1?'В начало ↺':'Далее →';
   document.querySelectorAll('#tMini rect').forEach(r=>r.classList.toggle('on',+r.dataset.s===stepI));
@@ -701,7 +703,7 @@ function renderTourUI(){
   const a=tourApt;$('#tTitle').textContent=`Квартира №${a.num} · ${a.rooms}-комн.`;
   $('#tMeta').textContent=`${a.area} м² · ${a.floor} этаж · ${a.status==='sold'?'продана':fmt(a.price)}`;
   $('#finish').innerHTML='<span class="muted">Отделка:</span>'+FIN.map((f,i)=>`<button class="chip${i===finIdx?' on':''}" data-fin="${i}">${f.name}</button>`).join('');
-  const {Wt,Dp}=iscene.userData,sc=300/Wt,h=Math.round((Dp+(a.south?1.3:0))*sc),oz=a.south?1.3:0;
+  const {Wt,Dp}=tourG.userData,sc=300/Wt,h=Math.round((Dp+(a.south?1.3:0))*sc),oz=a.south?1.3:0;
   $('#tMini').setAttribute('viewBox',`0 0 300 ${h}`);
   $('#tMini').innerHTML=steps.slice(1).map((s,i)=>{const r=s.r,x=(r.x0+Wt/2)*sc,y=(r.z0+Dp/2+oz)*sc,w=(r.x1-r.x0)*sc,hh=(r.z1-r.z0)*sc;
     return `<rect data-s="${i+1}" x="${x+1}" y="${y+1}" width="${w-2}" height="${hh-2}" rx="3"/><text x="${x+w/2}" y="${y+hh/2+3}" text-anchor="middle">${s.name.split(' ')[0].replace('Кухня-гостиная','Кухня')}</text>`}).join('');
@@ -710,20 +712,25 @@ function renderTourUI(){
 }
 function enterTour(a){
   tourApt=a;savedPick={p:camera.position.clone(),t:controls.target.clone()};
-  buildTour(a);mode='tour';controls.enabled=false;ictl.enabled=true;
+  selApt=a;buildTour(a);a.meshes.forEach(m=>m.visible=false);
+  clipTarget=H0+(a.floor-POD-1)*FH+2.85;
+  mode='tour';controls.enabled=true;controls.minDistance=1.5;controls.maxDistance=70;controls.maxPolarAngle=1.4;
+  Object.assign(sun.shadow.camera,{left:-16,right:16,top:16,bottom:-16});sun.shadow.camera.updateProjectionMatrix();
   document.body.classList.remove('picker');document.body.classList.add('tour');$('#tip').style.display='none';resize();
-  renderTourUI();
-  const s=steps[0],c=camFor(s);icam.position.copy(c.p).add(V(0,6,6));ictl.target.copy(c.t);goStep(0);
-  renderer.toneMappingExposure=1.05;
+  renderTourUI();goStep(0,2.2);
 }
 function exitTour(){
-  mode='picker';ictl.enabled=false;controls.enabled=true;document.body.classList.remove('tour');document.body.classList.add('picker');resize();
-  camera.position.copy(savedPick.p);controls.target.copy(savedPick.t);renderAll();
+  mode='picker';document.body.classList.remove('tour');document.body.classList.add('picker');
+  tourApt.meshes.forEach(m=>m.visible=true);
+  if(tourG){scene.remove(tourG);tourG.traverse(o=>{if(o.geometry)o.geometry.dispose()});tourG=null}tourExtra.forEach(o=>scene.remove(o));tourExtra=[];
+  clipTarget=H+6;controls.minDistance=28;controls.maxDistance=170;controls.maxPolarAngle=1.48;
+  Object.assign(sun.shadow.camera,{left:-80,right:80,top:80,bottom:-80});sun.shadow.camera.updateProjectionMatrix();
+  resize();flyTo(savedPick.p,savedPick.t,1.6,true);renderAll();
 }
 $('#tourBack').onclick=exitTour;
 $('#tNext').onclick=()=>goStep(stepI+1);$('#tPrev').onclick=()=>goStep(stepI-1);$('#tAll').onclick=()=>goStep(0);
 $('#tMini').onclick=e=>{const r=e.target.closest('[data-s]');if(r)goStep(+r.dataset.s)};
-$('#finish').onclick=e=>{const b=e.target.closest('[data-fin]');if(!b)return;finIdx=+b.dataset.fin;const keep=stepI,p=icam.position.clone(),t=ictl.target.clone();buildTour(tourApt);renderTourUI();icam.position.copy(p);ictl.target.copy(t);goStep(keep,true);icam.position.copy(p);ictl.target.copy(t)};
+$('#finish').onclick=e=>{const b=e.target.closest('[data-fin]');if(!b)return;finIdx=+b.dataset.fin;const keep=stepI;buildTour(tourApt);renderTourUI();stepI=keep;stepUI()};
 
 /* raycast */
 const ray=new THREE.Raycaster(),ptr=new THREE.Vector2();let downAt=null;
@@ -743,40 +750,36 @@ canvas.addEventListener('pointermove',e=>{
 });
 canvas.addEventListener('pointerup',e=>{
   if(!downAt||Math.hypot(e.clientX-downAt[0],e.clientY-downAt[1])>6)return;
-  if(mode==='tour'){setPtr(e,icam);const f=ray.intersectObjects(iFloors)[0];if(f&&f.object.userData.step>0)goStep(f.object.userData.step);return}
+  if(mode==='tour'){setPtr(e,camera);const f=ray.intersectObjects(iFloors)[0];if(f&&f.object.userData.step>0)goStep(f.object.userData.step);return}
   if(mode!=='picker')return;
   const h=hit(e);if(!h)return;
   if(h.apt&&h.floor===selFloor)selectApt(h.apt);else selectFloor(h.floor);
 });
 
 /* loop */
-function resize(){const w=innerWidth,h=innerHeight;renderer.setSize(w,h,false);camera.aspect=w/h;icam.aspect=w/h;
-  const off=(cam)=>{if(w>760)cam.setViewOffset(w,h,190,0,w,h);else cam.setViewOffset(w,h,0,h*.22,w,h)};
-  if(mode==='picker')off(camera);else camera.clearViewOffset();
-  off(icam);camera.updateProjectionMatrix();icam.updateProjectionMatrix()}
+function resize(){const w=innerWidth,h=innerHeight;renderer.setSize(w,h,false);camera.aspect=w/h;
+  if(mode==='picker'||mode==='tour'){if(w>760)camera.setViewOffset(w,h,190,0,w,h);else camera.setViewOffset(w,h,0,h*.22,w,h)}else camera.clearViewOffset();
+  camera.updateProjectionMatrix()}
 addEventListener('resize',resize);resize();
 fromScroll();camera.position.copy(wantPos);lookCur.copy(wantTg);
 const pv=new THREE.Vector3();
-renderer.setAnimationLoop(()=>{
-  if(mode==='tour'){
-    if(itw){let k=Math.min(1,(performance.now()-itw.s)/itw.d);k=ease(k);icam.position.lerpVectors(itw.p0,itw.p1,k);ictl.target.lerpVectors(itw.t0,itw.t1,k);icam.lookAt(ictl.target);if(k>=1)itw=null}
-    else ictl.update();
-    const w=innerWidth,h=innerHeight;
-    steps.slice(1).forEach((s,i)=>{pv.set(s.cx,2.95,s.cz).project(icam);const e=labelEls[i];
-      if(pv.z>1){e.style.opacity=0;return}
-      e.style.left=((pv.x+1)/2*w)+'px';e.style.top=((1-pv.y)/2*h)+'px';e.style.opacity=1});
-    renderer.render(iscene,icam);return;
-  }
+const frame=()=>{
   if(mode==='scroll'){fromScroll();camera.position.lerp(wantPos,.07);lookCur.lerp(wantTg,.07);camera.lookAt(lookCur)}
   else if(tw){let k=Math.min(1,(performance.now()-tw.s)/tw.d);k=ease(k);camera.position.lerpVectors(tw.p0,tw.p1,k);controls.target.lerpVectors(tw.t0,tw.t1,k);camera.lookAt(controls.target);if(k>=1)tw=null}
-  else if(mode==='picker')controls.update();
+  else if(mode==='picker'||mode==='tour')controls.update();
+  clipCur+=(clipTarget-clipCur)*.06;clipPlane.constant=clipCur;
+  if(mode==='tour'&&tourG){const w=innerWidth,h=innerHeight;
+    steps.slice(1).forEach((s,i)=>{tourG.localToWorld(pv.set(s.cx,2.95,s.cz)).project(camera);const e=labelEls[i];
+      if(pv.z>1||Math.abs(clipCur-clipTarget)>1.5){e.style.opacity=0;return}
+      e.style.left=((pv.x+1)/2*w)+'px';e.style.top=((1-pv.y)/2*h)+'px';e.style.opacity=1})}
   timeCur+=(timeTarget-timeCur)*.05;
   const n=applyTime(timeCur);paint(n);
   renderer.render(scene,camera);
-});
+};
+renderer.setAnimationLoop(frame);
 renderAll();
 setTimeout(()=>{$('#loader').style.opacity=0;setTimeout(()=>$('#loader').remove(),700)},400);
-window.__demo={apts,enterTour,goStep,enterPicker};
+window.__demo={apts,enterTour,goStep,enterPicker,camera,controls,get tourG(){return tourG},clipPlane,frame};
 </script>
 </body>
 </html>
