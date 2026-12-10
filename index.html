@@ -268,7 +268,7 @@ const hdrM=new THREE.ShaderMaterial({side:THREE.BackSide,depthTest:false,depthWr
 const hdrSky=new THREE.Mesh(new THREE.SphereGeometry(1,48,24),hdrM);hdrSky.scale.setScalar(1700);hdrSky.renderOrder=-.9;hdrSky.visible=false;scene.add(hdrSky);
 const envHdr=new THREE.Mesh(hdrSky.geometry,hdrM);envHdr.scale.setScalar(50);envScene.add(envHdr);
 let envRT=null,envT=-1,hdrReady=false;
-new RGBELoader().load('https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/'+(HQ?'2k':'1k')+'/kloofendal_48d_partly_cloudy_puresky_'+(HQ?'2k':'1k')+'.hdr',tex=>{
+new RGBELoader().load('assets/hdri/kloofendal_48d_partly_cloudy_puresky_'+(HQ?'2k':'1k')+'.hdr',tex=>{
   const {width:w,height:h,data}=tex.image,f=THREE.DataUtils.fromHalfFloat;let best=-1,bx=0,by=0;
   for(let y=0;y<h/2;y+=2)for(let x=0;x<w;x+=2){const i=(y*w+x)*4,l=f(data[i])+f(data[i+1])+f(data[i+2]);if(l>best){best=l;bx=x;by=y}}
   const us=(bx+.5)/w,el=(.5-(by+.5)/h)*Math.PI,az=Math.atan2(60,70);
@@ -296,10 +296,10 @@ for(const k in T){T[k].wrapS=T[k].wrapT=THREE.RepeatWrapping}
 T.rough.colorSpace=THREE.NoColorSpace;
 const flatN=new THREE.DataTexture(new Uint8Array([128,128,255,255]),1,1);flatN.needsUpdate=true;
 const texL=new THREE.TextureLoader();texL.setCrossOrigin('anonymous');
-const PH='https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/',photo={};
+const PH='assets/tex/',photo={};
 function meanLum(img){const c=document.createElement('canvas');c.width=c.height=16;const g=c.getContext('2d');g.drawImage(img,0,0,16,16);const d=g.getImageData(0,0,16,16).data;let s=0;for(let i=0;i<d.length;i+=4)s+=Math.pow((.2126*d[i]+.7152*d[i+1]+.0722*d[i+2])/255,2.2);return s/256}
 function ph(id,fb){if(photo[id])return photo[id];const u={d:{value:fb},n:{value:flatN},r:{value:T.rough},g:{value:1.15}};photo[id]=u;
-  const ld=(m,cs,cb)=>texL.load(PH+id+'/'+id+'_'+m+'_1k.jpg',t=>{t.wrapS=t.wrapT=THREE.RepeatWrapping;t.colorSpace=cs;t.anisotropy=Math.min(8,renderer.capabilities.getMaxAnisotropy());cb(t)});
+  const ld=(m,cs,cb)=>texL.load(PH+id+'_'+m+'_1k.jpg',t=>{t.wrapS=t.wrapT=THREE.RepeatWrapping;t.colorSpace=cs;t.anisotropy=Math.min(8,renderer.capabilities.getMaxAnisotropy());cb(t)});
   ld('diff',THREE.SRGBColorSpace,t=>{u.g.value=1/meanLum(t.image);u.d.value=t});ld('nor_gl',THREE.NoColorSpace,t=>u.n.value=t);ld('rough',THREE.NoColorSpace,t=>u.r.value=t);return u}
 function tri(mat,fb,scale,id,mode=0,ns=1){const u=ph(id,fb);mat.onBeforeCompile=sh=>{Object.assign(sh.uniforms,{tpS:{value:scale},tpD:u.d,tpN:u.n,tpR:u.r,tpG:u.g,tpM:{value:mode},tpNS:{value:ns}});
   sh.vertexShader=sh.vertexShader.replace('#include <common>','#include <common>\nvarying vec3 vWP;varying vec3 vWN;').replace('#include <worldpos_vertex>','#include <worldpos_vertex>\nvWP=(modelMatrix*vec4(transformed,1.)).xyz;vWN=normalize(mat3(modelMatrix)*objectNormal);');
